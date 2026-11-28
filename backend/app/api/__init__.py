@@ -19,3 +19,5 @@ router.include_router(historial_router)
 router.include_router(vacunacion_router)
 
 __all__ = ["router"]
+
+# Las rutas usan \f en sus docstrings para mantener las notas internas fuera de OpenAPI.

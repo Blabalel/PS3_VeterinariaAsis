@@ -1,4 +1,5 @@
 """Alta de paciente y tutor en una transacción, sin modificar el triaje."""
+
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -9,14 +10,20 @@ from app.schemas.registro_paciente import RegistroPacienteCreate
 
 
 class CorreoTutorExistente(ValueError):
+    """Indica que el correo del tutor ya pertenece a una cuenta."""
+
     pass
 
 
 class RegistroNoDisponible(RuntimeError):
+    """Indica que el registro conjunto no pudo completarse."""
+
     pass
 
 
-def registrar_paciente_con_tutor(db: Session, datos: RegistroPacienteCreate) -> Paciente:
+def registrar_paciente_con_tutor(
+    db: Session, datos: RegistroPacienteCreate
+) -> Paciente:
     email = datos.tutor.email
     try:
         if db.query(Usuario.id).filter(func.lower(Usuario.email) == email).first():

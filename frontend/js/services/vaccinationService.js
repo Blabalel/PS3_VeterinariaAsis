@@ -14,15 +14,27 @@ export async function getVaccinationAlerts() {
   return requestJson(ROUTES.vaccinationAlerts);
 }
 
+/** Consulta las dosis que aparecen en el calendario. */
+export async function getCalendarVaccinations() {
+  if (MOCK_MODE) return null;
+  try {
+    return await requestJson('/api/vacunacion/calendario');
+  } catch (error) {
+    if (error.status !== 404) throw error;
+    return null;
+  }
+}
+
 /**
  * Fetches vaccinations for a specific patient.
  * @param {number} patientId - Patient ID
  * @returns {Promise<Array>} Patient vaccinations
  */
-export async function getPatientVaccinations(patientId) {
-  if (MOCK_MODE) return mockApi.getPatientVaccinations(patientId);
-  const result = await requestJson(ROUTES.patientVaccinations(patientId));
-  return Array.isArray(result) ? result : result.items ?? [];
+export async function getPatientVaccinations(patientId, { includeArchived = false } = {}) {
+  if (MOCK_MODE) return mockApi.getPatientVaccinations(patientId, includeArchived);
+  const query = includeArchived ? '?incluir_archivadas=true' : '';
+  const result = await requestJson(ROUTES.patientVaccinations(patientId) + query);
+  return Array.isArray(result) ? result : (result.items ?? []);
 }
 
 /**
@@ -55,13 +67,19 @@ export async function updateVaccination(vaccineId, payload) {
 }
 
 /**
- * Deletes a vaccination.
+ * Archives a vaccination.
  * @param {number} vaccineId - Vaccination ID
  * @returns {Promise<Object>} Deletion confirmation
  */
 export async function deleteVaccination(vaccineId) {
   if (MOCK_MODE) return mockApi.deleteVaccination(vaccineId);
   return requestJson(ROUTES.vaccinationDelete(vaccineId), { method: 'DELETE' });
+}
+
+/** Restaura una dosis archivada. */
+export async function restoreVaccination(vaccineId) {
+  if (MOCK_MODE) return mockApi.restoreVaccination(vaccineId);
+  return requestJson(`/api/vacunacion/${vaccineId}/restaurar`, { method: 'PATCH' });
 }
 
 export { ROUTES };

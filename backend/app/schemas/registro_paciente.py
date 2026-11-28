@@ -1,55 +1,63 @@
 """Contrato exclusivo para el alta conjunta desde el panel clínico."""
-import re
-from datetime import date, datetime, timedelta, timezone
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from typing import Annotated
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    StringConstraints,
+    field_validator,
+)
 
 from app.schemas.schemas import PacienteResponse
+from app.schemas.validaciones import (
+    Correo,
+    Nacimiento,
+    Nombre,
+    Peso,
+    Telefono,
+    validar_clave,
+)
 
 
+# Información necesaria para crear un tutor junto a su mascota.
 class NuevoTutor(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid")
 
-    nombre: str = Field(min_length=2, max_length=100)
-    email: str = Field(min_length=3, max_length=100)
+    nombre: Nombre = Field(min_length=2)
+    email: Correo
     password: SecretStr = Field(min_length=8, max_length=128)
-    telefono: str | None = Field(default=None, max_length=30)
-    direccion: str | None = Field(default=None, max_length=255)
+    telefono: Telefono | None = None
+    direccion: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)] | None
+    ) = None
 
-    @field_validator("email")
-    @classmethod
-    def validar_correo(cls, value: str) -> str:
-        if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", value):
-            raise ValueError("Introduce un correo electrónico válido.")
-        return value.lower()
+    _validar_clave = field_validator("password")(validar_clave)
 
 
+# Datos de la mascota en el registro conjunto.
 class NuevoPaciente(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    nombre: str = Field(min_length=1, max_length=100)
+    nombre: Nombre
     especie: str = Field(min_length=1, max_length=50)
     raza: str | None = Field(default=None, max_length=50)
-    fecha_nacimiento: date | None = None
+    fecha_nacimiento: Nacimiento | None = None
     sexo: str | None = Field(default=None, max_length=10)
-    peso_kg: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    peso_kg: Peso | None = None
     alergias: str | None = Field(default=None, max_length=2000)
 
-    @field_validator("fecha_nacimiento")
-    @classmethod
-    def validar_nacimiento(cls, value: date | None) -> date | None:
-        hoy = datetime.now(timezone(timedelta(hours=-4))).date()
-        if value and value > hoy:
-            raise ValueError("La fecha de nacimiento no puede ser futura.")
-        return value
 
-
+# Solicitud que agrupa al tutor y a la mascota.
 class RegistroPacienteCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     tutor: NuevoTutor
     paciente: NuevoPaciente
 
 
+# Datos del tutor que se devuelven al confirmar el registro conjunto.
 class TutorRegistrado(BaseModel):
     id: int
     nombre: str
@@ -58,5 +66,6 @@ class TutorRegistrado(BaseModel):
     direccion: str | None = None
 
 
+# Ficha registrada con el tutor asociado.
 class RegistroPacienteResponse(PacienteResponse):
     tutor: TutorRegistrado

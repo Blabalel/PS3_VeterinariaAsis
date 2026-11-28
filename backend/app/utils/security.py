@@ -43,6 +43,7 @@ def hash_password(password: str) -> str:
 
 
 def is_password_hashed(stored: str | None) -> bool:
+    """Reconoce el formato usado por las contraseñas ya migradas."""
     return isinstance(stored, str) and stored.startswith("pbkdf2_sha256$")
 
 

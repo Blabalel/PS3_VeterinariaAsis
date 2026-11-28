@@ -1,59 +1,125 @@
 import { $, setDetailDirty, setDetailBusy } from '../utils.js';
+import { errorMessage } from '../api/errors.js';
 
 /** Inline validation and draft protection shared by clinical forms. */
 export function bindClinicalForm(form, validators, onSubmit) {
   form.noValidate = true;
   const initial = JSON.stringify([...new FormData(form)]);
+  const fields = [...form.querySelectorAll('input[id], select[id], textarea[id]')];
+  const serverErrors = new Map();
   const summary = document.createElement('p');
   summary.className = 'form-error hidden';
   summary.setAttribute('role', 'alert');
   form.prepend(summary);
 
-  function validate(input) {
-    const message = validators[input.id]?.(input.value.trim()) ?? '';
-    let error = $(`#${input.id}-error`, form);
-    if (!error) {
+  function showMessage(input, message) {
+    let error = $('#' + input.id + '-error', form);
+    if (!error && message) {
       error = document.createElement('small');
-      error.id = `${input.id}-error`;
+      error.id = input.id + '-error';
       error.className = 'field-error';
       input.insertAdjacentElement('afterend', error);
-      input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), error.id].filter(Boolean).join(' '));
+      input.setAttribute(
+        'aria-describedby',
+        [input.getAttribute('aria-describedby'), error.id].filter(Boolean).join(' '),
+      );
     }
+    if (error) error.textContent = message;
     input.setAttribute('aria-invalid', String(Boolean(message)));
-    error.textContent = message;
     return !message;
   }
 
-  form.addEventListener('input', (event) => {
+  function validate(input) {
+    const custom = validators[input.id]?.(input.value.trim());
+    const native = input.validity;
+    const message = native.badInput
+      ? 'Completa el campo con un valor válido.'
+      : custom ||
+        serverErrors.get(input) ||
+        (native.valueMissing ? 'Completa este campo.' : '') ||
+        (native.typeMismatch ? 'Revisa el formato de este campo.' : '');
+    return showMessage(input, message);
+  }
+
+  function showSummary(message) {
+    summary.textContent = message;
+    summary.classList.toggle('hidden', !message);
+  }
+
+  function markChanged(event) {
     setDetailDirty(JSON.stringify([...new FormData(form)]) !== initial);
-    if (event.target.getAttribute('aria-invalid') === 'true') validate(event.target);
-  });
-  form.addEventListener('change', () => setDetailDirty(JSON.stringify([...new FormData(form)]) !== initial));
-  for (const id of Object.keys(validators)) $(`#${id}`, form)?.addEventListener('blur', (event) => validate(event.target));
+    const input = event.target;
+    serverErrors.delete(input);
+    if (input.getAttribute('aria-invalid') === 'true') validate(input);
+    if (![...fields].some((field) => field.getAttribute('aria-invalid') === 'true')) showSummary('');
+  }
+  form.addEventListener('input', markChanged);
+  form.addEventListener('change', markChanged);
+  for (const field of fields) field.addEventListener('blur', () => validate(field));
+
+  function fieldFor(path) {
+    const direct = fields.find((input) => input.dataset.apiField === path || input.name === path);
+    return (
+      direct ??
+      (path.startsWith('paciente.') ? fields.find((input) => input.name === path.slice(9)) : null)
+    );
+  }
+
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const fields = Object.keys(validators).map((id) => $(`#${id}`, form)).filter(Boolean);
-    const valid = fields.map(validate).every(Boolean);
-    if (!valid) { fields.find((input) => input.getAttribute('aria-invalid') === 'true')?.focus(); return; }
     const button = $('button[type="submit"]', form);
     if (button.disabled) return;
+    if (!fields.map(validate).every(Boolean)) {
+      showSummary('Revisa los campos señalados antes de guardar.');
+      fields.find((input) => input.getAttribute('aria-invalid') === 'true')?.focus();
+      return;
+    }
     const label = button.textContent;
-    const controls = [...form.querySelectorAll('input, select, textarea, button')].map((control) => [control, control.disabled]);
-    controls.forEach(([control]) => { control.disabled = true; });
+    const controls = [...form.querySelectorAll('input, select, textarea, button')].map((control) => [
+      control,
+      control.disabled,
+    ]);
+    controls.forEach(([control]) => {
+      control.disabled = true;
+    });
     form.setAttribute('aria-busy', 'true');
     button.textContent = 'Guardando…';
-    summary.classList.add('hidden');
+    showSummary('');
     setDetailBusy(true);
+    let focus;
     try {
-      await onSubmit(() => { setDetailDirty(false); setDetailBusy(false); });
+      await onSubmit(() => {
+        setDetailDirty(false);
+        setDetailBusy(false);
+      });
     } catch (error) {
-      summary.textContent = `No se pudo guardar. ${error.message} Tus datos se conservan; puedes reintentar.`;
-      summary.classList.remove('hidden');
+      const unmapped = [];
+      for (const issue of error?.fields ?? []) {
+        const input = fieldFor(issue.field);
+        if (input) {
+          serverErrors.set(input, issue.message);
+          showMessage(input, issue.message);
+          focus ??= input;
+        } else {
+          unmapped.push(issue.label + ': ' + issue.message);
+        }
+      }
+      if (focus || unmapped.length) {
+        showSummary(['Revisa los datos señalados antes de guardar.', ...unmapped].join(' '));
+      } else {
+        showSummary(
+          'No se pudo guardar. ' +
+            errorMessage(error, 'Tus datos siguen en el formulario. Intenta de nuevo.'),
+        );
+      }
     } finally {
       setDetailBusy(false);
-      controls.forEach(([control, disabled]) => { if (control.isConnected) control.disabled = disabled; });
+      controls.forEach(([control, disabled]) => {
+        if (control.isConnected) control.disabled = disabled;
+      });
       form.setAttribute('aria-busy', 'false');
-      if (button.isConnected) { button.disabled = false; button.textContent = label; }
+      if (button.isConnected) button.textContent = label;
+      focus?.focus();
     }
   });
 }

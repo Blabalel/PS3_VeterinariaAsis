@@ -11,28 +11,86 @@ paciente del tutor) no lo duplica.
 
 from datetime import date, datetime, timedelta
 
+from app.core.security import hash_password
 from app.db.database import SessionLocal
 from app.db.init_schema import initialize_schema
 from app.models import models
-from app.core.security import hash_password
 from app.services.triaje_service import calcular_triaje
 
 HOY = date.today()
 
-VETERINARIO = {"nombre": "Dra. Valeria Quispe", "email": "vet@sanfrancisco.bo", "rol": "veterinario"}
-ADMIN = {"nombre": "Equipo San Francisco", "email": "admin@sanfrancisco.bo", "rol": "admin"}
+VETERINARIO = {
+    "nombre": "Dra. Valeria Quispe",
+    "email": "vet@sanfrancisco.bo",
+    "rol": "veterinario",
+}
+ADMIN = {
+    "nombre": "Equipo San Francisco",
+    "email": "admin@sanfrancisco.bo",
+    "rol": "admin",
+}
 
 TUTORES = [
-    {"nombre": "María Fernanda Rojas", "email": "maria.rojas@example.com", "telefono": "70123456", "direccion": "Av. América #123, Cochabamba"},
-    {"nombre": "Diego Alarcón", "email": "diego.alarcon@example.com", "telefono": "71234567", "direccion": "Calle Sucre #45, Cochabamba"},
-    {"nombre": "Lucía Vargas", "email": "lucia.vargas@example.com", "telefono": "72345678", "direccion": "Av. Villazón #890, Cochabamba"},
-    {"nombre": "Pablo Soria", "email": "pablo.soria@example.com", "telefono": "73456789", "direccion": "Calle Junín #234, Cochabamba"},
-    {"nombre": "Ana Belén Mamani", "email": "ana.mamani@example.com", "telefono": "74567890", "direccion": "Av. Beijing #56, Cochabamba"},
-    {"nombre": "Carlos Quisbert", "email": "carlos.quisbert@example.com", "telefono": "75678901", "direccion": "Calle Baptista #78, Cochabamba"},
-    {"nombre": "Sofía Ticona", "email": "sofia.ticona@example.com", "telefono": "76789012", "direccion": "Av. Papa Paulo #12, Cochabamba"},
-    {"nombre": "Jorge Villarroel", "email": "jorge.villarroel@example.com", "telefono": "77890123", "direccion": "Calle Colombia #345, Cochabamba"},
-    {"nombre": "Camila Choque", "email": "camila.choque@example.com", "telefono": "78901234", "direccion": "Av. Circunvalación #67, Cochabamba"},
-    {"nombre": "Rodrigo Paredes", "email": "rodrigo.paredes@example.com", "telefono": "79012345", "direccion": "Calle Antezana #89, Cochabamba"},
+    {
+        "nombre": "María Fernanda Rojas",
+        "email": "maria.rojas@example.com",
+        "telefono": "70123456",
+        "direccion": "Av. América #123, Cochabamba",
+    },
+    {
+        "nombre": "Diego Alarcón",
+        "email": "diego.alarcon@example.com",
+        "telefono": "71234567",
+        "direccion": "Calle Sucre #45, Cochabamba",
+    },
+    {
+        "nombre": "Lucía Vargas",
+        "email": "lucia.vargas@example.com",
+        "telefono": "72345678",
+        "direccion": "Av. Villazón #890, Cochabamba",
+    },
+    {
+        "nombre": "Pablo Soria",
+        "email": "pablo.soria@example.com",
+        "telefono": "73456789",
+        "direccion": "Calle Junín #234, Cochabamba",
+    },
+    {
+        "nombre": "Ana Belén Mamani",
+        "email": "ana.mamani@example.com",
+        "telefono": "74567890",
+        "direccion": "Av. Beijing #56, Cochabamba",
+    },
+    {
+        "nombre": "Carlos Quisbert",
+        "email": "carlos.quisbert@example.com",
+        "telefono": "75678901",
+        "direccion": "Calle Baptista #78, Cochabamba",
+    },
+    {
+        "nombre": "Sofía Ticona",
+        "email": "sofia.ticona@example.com",
+        "telefono": "76789012",
+        "direccion": "Av. Papa Paulo #12, Cochabamba",
+    },
+    {
+        "nombre": "Jorge Villarroel",
+        "email": "jorge.villarroel@example.com",
+        "telefono": "77890123",
+        "direccion": "Calle Colombia #345, Cochabamba",
+    },
+    {
+        "nombre": "Camila Choque",
+        "email": "camila.choque@example.com",
+        "telefono": "78901234",
+        "direccion": "Av. Circunvalación #67, Cochabamba",
+    },
+    {
+        "nombre": "Rodrigo Paredes",
+        "email": "rodrigo.paredes@example.com",
+        "telefono": "79012345",
+        "direccion": "Calle Antezana #89, Cochabamba",
+    },
 ]
 
 # (nombre, especie, raza, sexo, meses_edad, indice_tutor)
@@ -209,7 +267,10 @@ HISTORIAL_VACUNAS = [
 
 
 def obtener_o_crear_usuario(db, datos, password="123456"):
-    usuario = db.query(models.Usuario).filter(models.Usuario.email == datos["email"]).first()
+    """Reutiliza una cuenta de demostración o la crea cuando falta."""
+    usuario = (
+        db.query(models.Usuario).filter(models.Usuario.email == datos["email"]).first()
+    )
     if usuario:
         # Enriquecer bases ya sembradas sin sobrescribir datos editados.
         actualizado = False
@@ -233,7 +294,116 @@ def obtener_o_crear_usuario(db, datos, password="123456"):
     return usuario
 
 
+def _preparar_paciente(db, indice, ficha, tutores, creados):
+    nombre, especie, raza, sexo, meses, indice_tutor = ficha
+    tutor = tutores[indice_tutor]
+    paciente = (
+        db.query(models.Paciente)
+        .filter(models.Paciente.nombre == nombre, models.Paciente.tutor_id == tutor.id)
+        .first()
+    )
+    if not paciente:
+        paciente = models.Paciente(
+            tutor_id=tutor.id,
+            nombre=nombre,
+            especie=especie,
+            raza=raza,
+            sexo=sexo,
+            fecha_nacimiento=HOY - timedelta(days=meses * 30),
+            peso_kg=PESOS[indice],
+            alergias=ALERGIAS[indice],
+        )
+        db.add(paciente)
+        db.flush()
+        creados["pacientes"] += 1
+    else:
+        if paciente.peso_kg is None:
+            paciente.peso_kg = PESOS[indice]
+        if paciente.alergias is None:
+            paciente.alergias = ALERGIAS[indice]
+    return paciente
+
+
+def _crear_triaje_si_falta(db, indice, paciente, veterinario, creados):
+    motivo, respuestas = CASOS[indice]
+    tiene_historial = (
+        db.query(models.HistorialClinico)
+        .filter(models.HistorialClinico.paciente_id == paciente.id)
+        .first()
+    )
+    if not tiene_historial:
+        puntaje, gravedad = calcular_triaje(respuestas)
+        db.add(
+            models.HistorialClinico(
+                paciente_id=paciente.id,
+                veterinario_id=veterinario.id if veterinario else None,
+                motivo=motivo,
+                respuestas=respuestas,
+                puntaje_riesgo=puntaje,
+                nivel_gravedad=gravedad,
+                estado="pendiente",
+                revisado=False,
+            )
+        )
+        creados["triajes"] += 1
+
+
+def _preparar_refuerzo(db, indice, paciente, creados):
+    nombre_vacuna, dias = VACUNAS[indice]
+    fecha_refuerzo = datetime.now() + timedelta(days=dias)
+    vacuna_programada = (
+        db.query(models.Vacunacion)
+        .filter(
+            models.Vacunacion.paciente_id == paciente.id,
+            models.Vacunacion.nombre_vacuna == nombre_vacuna,
+            models.Vacunacion.fecha_aplicada.is_(None),
+        )
+        .first()
+    )
+    if vacuna_programada:
+        # Solo actualizar registros creados por el seed, no ediciones del panel.
+        if vacuna_programada.notas is None:
+            vacuna_programada.fecha_programada = fecha_refuerzo
+            vacuna_programada.estado = vacuna_programada.estado or "programada"
+    else:
+        db.add(
+            models.Vacunacion(
+                paciente_id=paciente.id,
+                nombre_vacuna=nombre_vacuna,
+                fecha_programada=fecha_refuerzo,
+                estado="programada",
+            )
+        )
+        creados["vacunas"] += 1
+
+
+def _crear_vacuna_historica_si_falta(db, indice, paciente, creados):
+    tiene_aplicada = (
+        db.query(models.Vacunacion)
+        .filter(
+            models.Vacunacion.paciente_id == paciente.id,
+            models.Vacunacion.estado == "aplicada",
+        )
+        .first()
+    )
+    if not tiene_aplicada:
+        fecha_historica = datetime.now() - timedelta(days=365)
+        db.add(
+            models.Vacunacion(
+                paciente_id=paciente.id,
+                nombre_vacuna=HISTORIAL_VACUNAS[indice],
+                fecha_programada=fecha_historica,
+                estado="aplicada",
+                fecha_aplicada=fecha_historica,
+                lote=f"L-2025-{indice + 1:03d}",
+                notas="Historial de vacunación (seed)",
+            )
+        )
+        creados["vacunas"] += 1
+
+
 def main():
+    """Carga las fichas de demostración y muestra un resumen de los registros."""
     initialize_schema()
     db = SessionLocal()
     creados = {"usuarios": 0, "pacientes": 0, "triajes": 0, "vacunas": 0}
@@ -241,7 +411,7 @@ def main():
     try:
         obtener_o_crear_usuario(db, VETERINARIO)
         obtener_o_crear_usuario(db, ADMIN)
-        tutores = [obtener_o_crear_usuario(db, t) for t in TUTORES]
+        tutores = [obtener_o_crear_usuario(db, datos_tutor) for datos_tutor in TUTORES]
         db.commit()
 
         veterinario = (
@@ -250,110 +420,19 @@ def main():
             .first()
         )
 
-        for indice, (nombre, especie, raza, sexo, meses, tutor_idx) in enumerate(PACIENTES):
-            tutor = tutores[tutor_idx]
-            paciente = (
-                db.query(models.Paciente)
-                .filter(models.Paciente.nombre == nombre, models.Paciente.tutor_id == tutor.id)
-                .first()
-            )
-            if not paciente:
-                paciente = models.Paciente(
-                    tutor_id=tutor.id,
-                    nombre=nombre,
-                    especie=especie,
-                    raza=raza,
-                    sexo=sexo,
-                    fecha_nacimiento=HOY - timedelta(days=meses * 30),
-                    peso_kg=PESOS[indice],
-                    alergias=ALERGIAS[indice],
-                )
-                db.add(paciente)
-                db.flush()
-                creados["pacientes"] += 1
-            else:
-                if paciente.peso_kg is None:
-                    paciente.peso_kg = PESOS[indice]
-                if paciente.alergias is None:
-                    paciente.alergias = ALERGIAS[indice]
-
-            motivo, respuestas = CASOS[indice]
-            tiene_historial = (
-                db.query(models.HistorialClinico)
-                .filter(models.HistorialClinico.paciente_id == paciente.id)
-                .first()
-            )
-            if not tiene_historial:
-                puntaje, gravedad = calcular_triaje(respuestas)
-                db.add(
-                    models.HistorialClinico(
-                        paciente_id=paciente.id,
-                        veterinario_id=veterinario.id if veterinario else None,
-                        motivo=motivo,
-                        respuestas=respuestas,
-                        puntaje_riesgo=puntaje,
-                        nivel_gravedad=gravedad,
-                        estado="pendiente",
-                        revisado=False,
-                    )
-                )
-                creados["triajes"] += 1
-
-            nombre_vacuna, dias = VACUNAS[indice]
-            fecha_refuerzo = datetime.now() + timedelta(days=dias)
-            vacuna_programada = (
-                db.query(models.Vacunacion)
-                .filter(
-                    models.Vacunacion.paciente_id == paciente.id,
-                    models.Vacunacion.nombre_vacuna == nombre_vacuna,
-                    models.Vacunacion.fecha_aplicada.is_(None),
-                )
-                .first()
-            )
-            if vacuna_programada:
-                # Solo actualizar registros creados por el seed, no ediciones del panel.
-                if vacuna_programada.notas is None:
-                    vacuna_programada.fecha_programada = fecha_refuerzo
-                    vacuna_programada.estado = vacuna_programada.estado or "programada"
-            else:
-                db.add(
-                    models.Vacunacion(
-                        paciente_id=paciente.id,
-                        nombre_vacuna=nombre_vacuna,
-                        fecha_programada=fecha_refuerzo,
-                        estado="programada",
-                    )
-                )
-                creados["vacunas"] += 1
-
-            tiene_aplicada = (
-                db.query(models.Vacunacion)
-                .filter(
-                    models.Vacunacion.paciente_id == paciente.id,
-                    models.Vacunacion.estado == "aplicada",
-                )
-                .first()
-            )
-            if not tiene_aplicada:
-                fecha_historica = datetime.now() - timedelta(days=365)
-                db.add(
-                    models.Vacunacion(
-                        paciente_id=paciente.id,
-                        nombre_vacuna=HISTORIAL_VACUNAS[indice],
-                        fecha_programada=fecha_historica,
-                        estado="aplicada",
-                        fecha_aplicada=fecha_historica,
-                        lote=f"L-2025-{indice + 1:03d}",
-                        notas="Historial de vacunación (seed)",
-                    )
-                )
-                creados["vacunas"] += 1
+        for indice, ficha in enumerate(PACIENTES):
+            paciente = _preparar_paciente(db, indice, ficha, tutores, creados)
+            _crear_triaje_si_falta(db, indice, paciente, veterinario, creados)
+            _preparar_refuerzo(db, indice, paciente, creados)
+            _crear_vacuna_historica_si_falta(db, indice, paciente, creados)
 
         db.commit()
         creados["usuarios"] = db.query(models.Usuario).count()
 
         print("Seed completado:")
-        print(f"  usuarios: {creados['usuarios']} (nuevos en esta ejecucion no se duplican)")
+        print(
+            f"  usuarios: {creados['usuarios']} (nuevos en esta ejecucion no se duplican)"
+        )
         print(f"  pacientes nuevos: {creados['pacientes']}")
         print(f"  triajes nuevos: {creados['triajes']}")
         print(f"  vacunas nuevas: {creados['vacunas']}")

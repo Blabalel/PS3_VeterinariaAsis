@@ -1,90 +1,55 @@
 """Servicio de triaje clínico para calcular prioridad de casos veterinarios."""
+
 import json
-from typing import Optional, Tuple, Union
+
+PUNTAJE_APETITO = {"normal": 0, "reducido": 10, "no_come": 20}
+PUNTAJE_ACTIVIDAD = {"activo": 0, "aletargado": 15, "inmovil": 30}
 
 
-def _validar_temperatura(valor) -> Optional[float]:
-    """Valida y convierte la temperatura. Retorna None si es inválida o ausente (sin sustituciones silenciosas)."""
-    if valor is None or valor == "":
+def _puntaje_temperatura(valor) -> int | None:
+    if not isinstance(valor, (str, int, float)) or isinstance(valor, bool):
         return None
     try:
-        temp = float(str(valor).replace(",", "."))
-        if 30.0 <= temp <= 45.0:
-            return temp
+        temperatura = float(str(valor).replace(",", "."))
+    except ValueError:
         return None
-    except (TypeError, ValueError):
+    if not 30 <= temperatura <= 45:
         return None
+    if temperatura >= 40:
+        return 30
+    if temperatura >= 39.5:
+        return 15
+    return 0
 
 
-def calcular_triaje(respuestas: Union[dict, str]) -> Tuple[Optional[int], str]:
-    """
-    Calcula el puntaje de triaje y nivel de gravedad basado en las respuestas clínicas.
-
-    Args:
-        respuestas: Diccionario o JSON string con las respuestas del formulario.
-            - sangrado_activo: bool (opcional)
-            - apetito: "normal" | "reducido" | "no_come" (opcional)
-            - actividad: "activo" | "aletargado" | "inmovil" (opcional)
-            - temperatura_c: float / str (opcional)
-            - dolor_al_tacto: bool (opcional)
-
-    Returns:
-        Tupla (puntaje: Optional[int], gravedad: str) donde gravedad es "critica", "moderada", "leve" o "insuficiente".
-    """
+def calcular_triaje(respuestas: dict | str) -> tuple[int | None, str]:
+    """Calcula la prioridad únicamente con respuestas clínicas válidas."""
     if isinstance(respuestas, str):
         try:
-            respuestas = json.loads(respuestas or "{}")
+            respuestas = json.loads(respuestas)
         except json.JSONDecodeError:
-            respuestas = {}
+            return None, "insuficiente"
     if not isinstance(respuestas, dict):
-        respuestas = {}
-
-    # Criterio de aceptación: Evitar clasificar automáticamente como Leve información insuficiente.
-    campos_claves = ["sangrado_activo", "apetito", "actividad", "temperatura_c", "dolor_al_tacto"]
-    valores_presentes = [k for k in campos_claves if respuestas.get(k) is not None and respuestas.get(k) != ""]
-    
-    if len(valores_presentes) < 2:
         return None, "insuficiente"
 
-    puntaje = 0
-
-    # Sangrado
     sangrado = respuestas.get("sangrado_activo")
-    if sangrado is True:
-        puntaje += 40
-
-    # Apetito
+    dolor = respuestas.get("dolor_al_tacto")
     apetito = respuestas.get("apetito")
-    if apetito == "no_come":
-        puntaje += 20
-    elif apetito == "reducido":
-        puntaje += 10
-
-    # Actividad
     actividad = respuestas.get("actividad")
-    if actividad == "inmovil":
-        puntaje += 30
-    elif actividad == "aletargado":
-        puntaje += 15
+    puntajes = (
+        40 * sangrado if isinstance(sangrado, bool) else None,
+        15 * dolor if isinstance(dolor, bool) else None,
+        PUNTAJE_APETITO.get(apetito) if isinstance(apetito, str) else None,
+        PUNTAJE_ACTIVIDAD.get(actividad) if isinstance(actividad, str) else None,
+        _puntaje_temperatura(respuestas.get("temperatura_c")),
+    )
+    validos = [puntaje for puntaje in puntajes if puntaje is not None]
+    if len(validos) < 2:
+        return None, "insuficiente"
 
-    # Temperatura
-    temp = _validar_temperatura(respuestas.get("temperatura_c"))
-    if temp is not None:
-        if temp >= 40.0:
-            puntaje += 30
-        elif temp >= 39.5:
-            puntaje += 15
-
-    # Dolor
-    if respuestas.get("dolor_al_tacto") is True:
-        puntaje += 15
-
-    # Clasificación de Gravedad
+    puntaje = sum(validos)
     if puntaje >= 60:
-        gravedad = "critica"
-    elif puntaje >= 30:
-        gravedad = "moderada"
-    else:
-        gravedad = "leve"
-
-    return puntaje, gravedad
+        return puntaje, "critica"
+    if puntaje >= 30:
+        return puntaje, "moderada"
+    return puntaje, "leve"

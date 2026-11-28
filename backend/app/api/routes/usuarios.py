@@ -1,12 +1,14 @@
 """Rutas de gestión de usuarios."""
+
 from typing import List
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, require_roles
-from app.schemas import schemas
 from app.crud import crud_usuario
 from app.models import models
+from app.schemas import schemas
 
 router = APIRouter()
 
@@ -17,7 +19,16 @@ def registrar_usuario(
     db: Session = Depends(get_db),
     _: models.Usuario = Depends(require_roles("admin")),
 ):
-    return crud_usuario.crear_usuario(db=db, usuario=usuario)
+    """
+    \f
+    Crea un usuario con los datos permitidos mediante este registro.
+    """
+    try:
+        return crud_usuario.crear_usuario(db=db, usuario=usuario)
+    except crud_usuario.CorreoUsuarioExistente as error:
+        raise HTTPException(
+            status_code=409, detail="Este correo ya está registrado."
+        ) from error
 
 
 @router.get("/usuarios/", response_model=List[schemas.UsuarioResponse])
@@ -27,6 +38,10 @@ def listar_usuarios(
     db: Session = Depends(get_db),
     _: models.Usuario = Depends(require_roles("admin")),
 ):
+    """
+    \f
+    Lista las cuentas dentro de los límites de paginación.
+    """
     return crud_usuario.obtener_usuarios(db, skip=skip, limit=limit)
 
 
@@ -37,7 +52,20 @@ def actualizar_contacto_tutor(
     db: Session = Depends(get_db),
     _: models.Usuario = Depends(require_roles("veterinario", "admin")),
 ):
-    usuario = crud_usuario.actualizar_contacto(db, usuario_id, datos)
+    """
+    \f
+    Actualiza la información de contacto del tutor.
+    """
+    try:
+        usuario = crud_usuario.actualizar_contacto(db, usuario_id, datos)
+    except crud_usuario.CorreoUsuarioExistente as error:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "campo": "email",
+                "mensaje": "Este correo ya está registrado. Usa otro correo.",
+            },
+        ) from error
     if not usuario:
-        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+        raise HTTPException(status_code=404, detail="Tutor no encontrado")
     return usuario

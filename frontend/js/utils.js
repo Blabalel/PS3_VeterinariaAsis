@@ -6,9 +6,17 @@ export const $$ = (selector, root = document) => [...root.querySelectorAll(selec
 let toastTimer;
 
 export function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  })[character]);
+  return String(value ?? '').replace(
+    /[&<>"']/g,
+    (character) =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[character],
+  );
 }
 
 export function formatDate(value, includeTime = false) {
@@ -22,13 +30,15 @@ export function formatDate(value, includeTime = false) {
 }
 
 export function initials(name) {
-  return String(name ?? '')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word[0]?.toUpperCase() ?? '')
-    .join('') || 'SF';
+  return (
+    String(name ?? '')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((word) => word[0]?.toUpperCase() ?? '')
+      .join('') || 'SF'
+  );
 }
 
 function normalizeSeverity(value) {
@@ -39,42 +49,62 @@ function normalizeSeverity(value) {
     .trim();
 }
 
+/** Normaliza el nivel de riesgo devuelto por los casos clínicos. */
 export function severityOf(item) {
   return normalizeSeverity(item?.nivel_gravedad ?? item?.gravedad ?? item);
 }
 
+/** Traduce el nivel de riesgo a su etiqueta visible. */
 export function severityLabel(value) {
-  return ({
-    critica: 'Crítica',
-    moderada: 'Moderada',
-    leve: 'Leve',
-  })[normalizeSeverity(value)] || 'Sin clasificar';
+  return (
+    {
+      critica: 'Crítica',
+      moderada: 'Moderada',
+      leve: 'Leve',
+    }[normalizeSeverity(value)] || 'Sin clasificar'
+  );
 }
 
+/** Elige el estilo asociado al nivel de riesgo. */
 export function severityClass(value) {
   const key = normalizeSeverity(value);
   return ['critica', 'moderada', 'leve'].includes(key) ? key : 'sin-dato';
 }
 
+/** Extrae el puntaje de riesgo disponible para el caso. */
 export function score(item) {
-  return Number(item?.puntaje_riesgo ?? item?.score ?? 0) || 0;
+  const value = item?.puntaje_riesgo ?? item?.score;
+  return value != null && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
 }
 
+/** Devuelve el puntaje de riesgo en el formato visible. */
+export function scoreLabel(item) {
+  const points = score(item);
+  return points === null ? 'Sin puntaje' : points === 1 ? '1 punto' : `${points} puntos`;
+}
+
+/** Traduce el estado de una dosis a su etiqueta visible. */
 export function vaccineStatusLabel(value) {
-  return ({
-    aplicada: 'Aplicada',
-    vencida: 'Vencida',
-    proxima: 'Próxima',
-    programada: 'Pendiente',
-    cancelada: 'Cancelada',
-  })[String(value ?? '').toLowerCase()] || 'Pendiente';
+  return (
+    {
+      aplicada: 'Aplicada',
+      vencida: 'Vencida',
+      proxima: 'Próxima',
+      programada: 'Pendiente',
+      cancelada: 'Cancelada',
+    }[String(value ?? '').toLowerCase()] || 'Pendiente'
+  );
 }
 
+/** Elige el estilo asociado al estado de la dosis. */
 export function vaccineStatusClass(value) {
   const key = String(value ?? '').toLowerCase();
-  return ['aplicada', 'vencida', 'proxima', 'programada', 'cancelada'].includes(key) ? key : 'programada';
+  return ['aplicada', 'vencida', 'proxima', 'programada', 'cancelada'].includes(key)
+    ? key
+    : 'programada';
 }
 
+/** Resuelve la referencia de una foto para mostrarla en el panel. */
 export function resolvePhotoUrl(source) {
   if (!source) return null;
   let raw = String(source).trim().replaceAll('\\', '/');
@@ -100,6 +130,7 @@ export function resolvePhotoUrl(source) {
   }
 }
 
+/** Calcula la edad visible usando la fecha de nacimiento. */
 export function ageFromBirthDate(value) {
   if (!value) return null;
   const birth = new Date(value);
@@ -124,6 +155,7 @@ export function toast(message) {
   toastTimer = setTimeout(() => element.classList.add('hidden'), 4000);
 }
 
+/** Inicia la descarga del contenido con el nombre indicado. */
 export function triggerDownload({ blob, filename }) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -138,12 +170,17 @@ export function triggerDownload({ blob, filename }) {
 let detailDirty = false;
 let detailBusy = false;
 let returnFocus = null;
-export function setDetailDirty(value) { detailDirty = value; }
+/** Marca si hay cambios pendientes en el detalle abierto. */
+export function setDetailDirty(value) {
+  detailDirty = value;
+}
+/** Marca si el detalle abierto está guardando cambios. */
 export function setDetailBusy(value) {
   detailBusy = value;
   $('#detail-dialog')?.setAttribute('aria-busy', String(value));
   if ($('#close-dialog')) $('#close-dialog').disabled = value;
 }
+/** Comprueba si el detalle se puede cerrar o necesita confirmación. */
 export function confirmDetailClose() {
   if (detailBusy) return false;
   return !detailDirty || window.confirm('Tienes cambios sin guardar. ¿Quieres descartarlos?');
@@ -153,6 +190,7 @@ window.addEventListener('beforeunload', (event) => {
   event.preventDefault();
   event.returnValue = '';
 });
+/** Abre un diálogo de detalle y coloca su contenido. */
 export function openDetail(title, kicker, content) {
   if (!confirmDetailClose()) return false;
   detailDirty = false;
@@ -168,6 +206,7 @@ export function openDetail(title, kicker, content) {
   return true;
 }
 
+/** Cierra el diálogo de detalle cuando su estado permite hacerlo. */
 export function closeDetail() {
   if (!confirmDetailClose()) return false;
   detailDirty = false;

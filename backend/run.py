@@ -1,4 +1,5 @@
 """Entry point for running the API from the backend directory."""
+
 import uvicorn
 
 if __name__ == "__main__":

@@ -88,10 +88,10 @@ Consulta [el despliegue con kind](deploy/k8s/README.md).
 
 1. Abre <http://127.0.0.1:8000/>. Serás redirigido a la pantalla de login.
 2. Inicia sesión con `vet@sanfrancisco.bo` / `123456`.
-3. **Resumen**: verifica contadores, orden crítico → leve, búsqueda y refresco.
-4. **Pacientes**: abre la ficha completa de un paciente. Verás tutor, teléfono, dirección, edad, peso, alergias y las pestañas **Consultas** y **Vacunas**. Desde la pestaña de vacunas puedes programar, aplicar o eliminar refuerzos.
+3. **Resumen**: verifica contadores, orden crítico → leve, búsqueda y actualización automática de los casos pendientes.
+4. **Pacientes**: abre la ficha completa de un paciente. Verás tutor, teléfono, dirección, edad, peso, alergias y las pestañas **Consultas** y **Vacunas**. Puedes editar los datos clínicos y el nombre, correo, teléfono y dirección del tutor, agregar otra mascota al mismo tutor y programar, aplicar o archivar refuerzos desde la pestaña de vacunas.
 5. **Vacunación**: revisa vencidos, próximos 30 días y programados; busca por paciente o vacuna; programa un refuerzo y regístralo como aplicado.
-6. **Revisar caso**: marca un caso como revisado; debe salir de la cola y mantenerse así al recargar.
+6. **Revisar caso**: guarda la revisión, cambia el estado de la cola a **Revisados** y abre el caso. Comprueba que las notas y la foto también aparecen en la ficha del paciente. Desde la ficha puedes archivar y restaurar pacientes y refuerzos. El directorio tiene un filtro **Archivados**.
 7. **Sesión**: la barra superior muestra el usuario autenticado y permite cerrar sesión. La ruta actual se conserva en el hash (`#/resumen`, `#/pacientes`, `#/vacunacion`, `#/caso/12`, `#/pacientes/3`).
 
 > El panel se sirve desde el mismo origen que la API (`MOCK_MODE = false` en `frontend/js/config.js`). El modo con API usa el panel servido por FastAPI.
@@ -129,5 +129,5 @@ El login valida el correo y la contraseña contra la base de datos. Los usuarios
 - El token es stateless: el logout descarta el token en el cliente; no hay lista de revocación.
 - La app móvil también debe volver a iniciar sesión si conservaba un token del esquema anterior (`dev-token-san-francisco`).
 - Las columnas nuevas de Sprint B se crean con `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` en `ensure_schema()` al arrancar; no hace falta ejecutar una migración aparte.
-- El panel solicita las fotos de triaje a `/api/historial/{id}/foto` con sesión. En Compose, las nuevas se guardan en el bucket privado. La API puede leer fotos antiguas si sus archivos siguen en `dataset/nuevas/` en el entorno que contiene ese historial.
+- El panel solicita las fotos de triaje a `/api/historial/{id}/foto` con sesión. En Compose, las nuevas se guardan en el bucket privado. Cuando no hay bucket configurado, quedan en la base de datos en la misma transacción que el caso. La API puede leer fotos antiguas si sus archivos siguen en `dataset/nuevas/` en el entorno que contiene ese historial.
 - Los `404` de `/.well-known/appspecific/com.chrome.devtools.json` y `/v1/models` son consultas externas (DevTools y un cliente compatible con OpenAI), no fallos del panel. El primero ya responde `204`.

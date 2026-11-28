@@ -1,12 +1,14 @@
 """Dependencias de FastAPI para inyección de dependencias."""
+
 from typing import Optional
+
 from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.core import security
 from app.db.database import SessionLocal
 from app.models import models
-from app.core import security
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -66,13 +68,21 @@ def require_roles(*roles: str):
     return dependency
 
 
-def paciente_accesible(db: Session, paciente_id: int, usuario: models.Usuario) -> models.Paciente:
-    query = db.query(models.Paciente).filter(models.Paciente.id == paciente_id)
+def paciente_accesible(
+    db: Session, paciente_id: int, usuario: models.Usuario, *, bloquear: bool = False
+) -> models.Paciente:
+    """Busca al paciente y verifica que la sesión pueda acceder a su ficha."""
+    consulta = db.query(models.Paciente).filter(models.Paciente.id == paciente_id)
     if usuario.rol == "tutor":
-        query = query.filter(models.Paciente.tutor_id == usuario.id)
+        consulta = consulta.filter(
+            models.Paciente.tutor_id == usuario.id,
+            models.Paciente.archivado_en.is_(None),
+        )
     elif usuario.rol not in {"veterinario", "admin"}:
-        raise HTTPException(status_code=403, detail="No tienes permisos para realizar esta acción.")
-    paciente = query.first()
+        raise HTTPException(
+            status_code=403, detail="No tienes permisos para realizar esta acción."
+        )
+    paciente = (consulta.with_for_update() if bloquear else consulta).first()
     if not paciente:
         raise HTTPException(status_code=404, detail="Paciente no encontrado")
     return paciente
@@ -80,7 +90,9 @@ def paciente_accesible(db: Session, paciente_id: int, usuario: models.Usuario) -
 
 def paciente_detalle(db: Session, paciente: models.Paciente):
     """Construye el diccionario de detalle de paciente con tutor."""
-    tutor = db.query(models.Usuario).filter(models.Usuario.id == paciente.tutor_id).first()
+    tutor = (
+        db.query(models.Usuario).filter(models.Usuario.id == paciente.tutor_id).first()
+    )
     return {
         "id": paciente.id,
         "tutor_id": paciente.tutor_id,
@@ -90,17 +102,22 @@ def paciente_detalle(db: Session, paciente: models.Paciente):
         "sexo": paciente.sexo,
         "fecha_nacimiento": paciente.fecha_nacimiento,
         "fecha_registro": paciente.fecha_registro,
+        "archivado_en": paciente.archivado_en,
         "peso_kg": paciente.peso_kg,
         "alergias": paciente.alergias,
         "foto_url": paciente.foto_url,
         "edad": edad_desde(paciente.fecha_nacimiento),
-        "tutor": {
-            "id": tutor.id,
-            "nombre": tutor.nombre,
-            "email": tutor.email,
-            "telefono": tutor.telefono,
-            "direccion": tutor.direccion,
-        } if tutor else None,
+        "tutor": (
+            {
+                "id": tutor.id,
+                "nombre": tutor.nombre,
+                "email": tutor.email,
+                "telefono": tutor.telefono,
+                "direccion": tutor.direccion,
+            }
+            if tutor
+            else None
+        ),
     }
 
 
@@ -110,8 +127,11 @@ def edad_desde(fecha_nacimiento):
         return None
 
     from datetime import date
+
     hoy = date.today()
-    total_meses = (hoy.year - fecha_nacimiento.year) * 12 + (hoy.month - fecha_nacimiento.month)
+    total_meses = (hoy.year - fecha_nacimiento.year) * 12 + (
+        hoy.month - fecha_nacimiento.month
+    )
     if hoy.day < fecha_nacimiento.day:
         total_meses -= 1
     total_meses = max(total_meses, 0)

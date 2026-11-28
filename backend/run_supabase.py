@@ -1,3 +1,5 @@
+"""Arranca la API con la configuración de conexión del entorno de Supabase."""
+
 import os
 import uvicorn
 

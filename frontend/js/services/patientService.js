@@ -4,28 +4,63 @@
 import { requestJson, mockApi } from '../api/client.js';
 import { ROUTES } from '../api/endpoints.js';
 import { MOCK_MODE } from '../config.js';
+import { PanelError } from '../api/errors.js';
 
 /**
  * Fetches all patients.
  * @returns {Promise<Array>} List of patients
  */
-export async function getPatients() {
-  if (MOCK_MODE) return mockApi.getPatients();
+export async function getPatients({ estado = 'activos' } = {}) {
+  if (MOCK_MODE) return mockApi.getPatients(estado);
   const patients = [];
   const seen = new Set();
   for (let skip = 0; ; skip += 500) {
     const url = new URL(ROUTES.patients, window.location.origin);
     url.searchParams.set('skip', skip);
     url.searchParams.set('limit', 500);
+    if (estado === 'archivados') url.searchParams.set('estado', estado);
     const result = await requestJson(url.pathname + url.search);
-    const batch = Array.isArray(result) ? result : result.items ?? [];
+    const batch = Array.isArray(result) ? result : (result.items ?? []);
     for (const patient of batch) {
-      if (seen.has(patient.id)) throw new Error('No se pudo completar el directorio de pacientes. Reintenta la carga.');
+      if (seen.has(patient.id))
+        throw new PanelError(
+          'El directorio cambió mientras se cargaba. Actualiza la lista de pacientes.',
+        );
       seen.add(patient.id);
       patients.push(patient);
     }
     if (batch.length < 500) return patients;
   }
+}
+
+/** Consulta cuántas fichas están activas. */
+export async function countActivePatients() {
+  if (MOCK_MODE) return (await mockApi.getPatients()).length;
+  try {
+    return (await requestJson('/api/pacientes/conteo')).total;
+  } catch (error) {
+    if (error.status !== 404) throw error;
+    return (await getPatients()).length;
+  }
+}
+
+export async function createPatient(payload) {
+  if (MOCK_MODE) return mockApi.createPatient(payload);
+  return requestJson('/api/pacientes/', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Envía los campos que se editaron en el contacto del tutor. */
+export async function updateTutorContact(tutorId, data) {
+  if (MOCK_MODE) return mockApi.updateTutorContact(tutorId, data);
+  return requestJson(`/api/usuarios/${tutorId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
 }
 
 /**
@@ -46,13 +81,22 @@ export async function getPatientDetail(patientId) {
  */
 export async function updatePatient(patientId, data) {
   if (MOCK_MODE) {
-    // In mock mode, just return the data as if it was updated
-    return { id: patientId, ...data };
+    return mockApi.updatePatient(patientId, data);
   }
   return requestJson(ROUTES.patientUpdate(patientId), {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
+  });
+}
+
+/** Solicita archivar o restaurar la ficha. */
+export async function setPatientArchived(patientId, archivado) {
+  if (MOCK_MODE) return mockApi.setPatientArchived(patientId, archivado);
+  return requestJson(`/api/pacientes/${patientId}/archivo`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ archivado }),
   });
 }
 

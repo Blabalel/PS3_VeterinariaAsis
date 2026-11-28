@@ -1,1 +1,5 @@
-export { openApplyVaccineDialog, openScheduleVaccineDialog, openRescheduleVaccineDialog } from './vaccine-forms.js';
+export {
+  openApplyVaccineDialog,
+  openScheduleVaccineDialog,
+  openRescheduleVaccineDialog,
+} from './vaccine-forms.js';

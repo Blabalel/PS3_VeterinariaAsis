@@ -4,6 +4,8 @@
 import { MOCK_MODE } from './config.js';
 import { isSessionValid, saveSession } from './session.js';
 import { login as apiLogin } from './api/auth.js';
+import { validEmail } from './validation.js';
+import { errorMessage, PanelError } from './api/errors.js';
 
 const $ = (selector) => document.querySelector(selector);
 const PANEL_ROLES = new Set(['veterinario', 'admin']);
@@ -65,7 +67,7 @@ form?.addEventListener('submit', async (event) => {
   const email = emailInput.value.trim();
   const password = passwordInput.value;
 
-  if (!email.includes('@')) {
+  if (!validEmail(email) || !emailInput.validity.valid) {
     showError('Ingresa un correo electrónico válido.');
     emailInput.focus();
     return;
@@ -96,14 +98,18 @@ form?.addEventListener('submit', async (event) => {
 
     const role = String(payload?.usuario?.rol ?? '').toLowerCase();
     if (!PANEL_ROLES.has(role)) {
-      throw new Error('Esta cuenta no tiene acceso al panel veterinario.');
+      throw new PanelError('Esta cuenta no tiene acceso al panel veterinario.');
     }
 
     saveSession(payload);
     redirectToPanel();
   } catch (error) {
-    showError(error.message || 'No se pudo iniciar sesión. Intenta nuevamente.');
-    passwordInput.select();
+    const firstField = error.fields?.[0];
+    showError(
+      firstField?.message ?? errorMessage(error, 'No se pudo iniciar sesión. Intenta de nuevo.'),
+    );
+    if (firstField?.field === 'email') emailInput.focus();
+    else passwordInput.select();
   } finally {
     setLoading(false);
   }

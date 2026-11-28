@@ -1,7 +1,9 @@
-"""Application configuration using Pydantic Settings."""
+"""Configuración de la aplicación con Pydantic Settings."""
+
 from __future__ import annotations
 
 from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # backend/ directory (this file lives in backend/app/core/config.py)
@@ -9,7 +11,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
-    """Application settings loaded from environment variables."""
+    """Lee los ajustes de la aplicación a partir de variables de entorno."""
 
     model_config = SettingsConfigDict(
         # Read the project-root .env for local execution. Runtime variables take precedence.
@@ -35,20 +37,22 @@ class Settings(BaseSettings):
     # Paths
     @property
     def base_dir(self) -> Path:
-        """backend/ directory."""
+        """Devuelve el directorio del backend."""
         return BACKEND_DIR
 
     @property
     def project_root(self) -> Path:
-        """Repository root (parent of backend/)."""
+        """Devuelve el directorio raíz del repositorio."""
         return BACKEND_DIR.parent
 
     @property
     def dataset_dir(self) -> Path:
+        """Devuelve el directorio de archivos clínicos locales."""
         return self.project_root / "dataset"
 
     @property
     def nuevas_dir(self) -> Path:
+        """Ubica las fotografías que usaban los reportes antiguos."""
         return self.dataset_dir / "nuevas"
 
     # CORS

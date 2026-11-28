@@ -1,59 +1,155 @@
 """Servicio de generación de PDFs para historiales clínicos."""
+
+from pathlib import Path
+
 from fpdf import FPDF
+from fpdf.enums import MethodReturnValue, XPos, YPos
+from fpdf.fonts import FontFace
+
+from app.schemas.validaciones import ZONA_CLINICA
+
+_FUENTES = Path(__file__).resolve().parent.parent / "assets" / "fonts"
+_PRIORIDADES = {
+    "critica": "Crítica",
+    "crítica": "Crítica",
+    "moderada": "Moderada",
+    "leve": "Leve",
+}
+_COLUMNAS = (10, 24, 25, 46, 73)
+_ALTO_LINEA = 4.5
+_RELLENO = 2
+_LINEAS_POR_FILA = 36
 
 
-def _texto(valor, reemplazo: str = "N/A") -> str:
-    """Convierte texto a latin-1 para las fuentes core de PDF.
+class HistorialPDF(FPDF):
+    """Personaliza la página del informe clínico que genera FPDF."""
 
-    Evita que un emoji o un carácter fuera de latin-1 rompa la generación.
-    """
+    def footer(self):
+        """Numera cada página al pie del informe."""
+        self.set_y(-14)
+        self.set_font("Roboto", "", 9)
+        self.cell(0, 6, text=f"Página {self.page_no()} de {{nb}}", align="R")
+
+
+def _texto(valor, reemplazo: str = "Sin registrar") -> str:
     if valor is None or valor == "":
         return reemplazo
-    return str(valor).encode("latin-1", "replace").decode("latin-1")
+    return str(valor).replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ")
+
+
+def _filas_consulta(pdf, indice, historial):
+    fecha = historial.fecha_consulta
+    if fecha and fecha.tzinfo:
+        fecha = fecha.astimezone(ZONA_CLINICA)
+    fecha_texto = fecha.strftime("%d/%m/%Y\n%H:%M") if fecha else "Sin registrar"
+    prioridad = _PRIORIDADES.get(
+        (historial.nivel_gravedad or "").lower(), "Sin clasificar"
+    )
+    puntos = historial.puntaje_riesgo
+    puntaje = (
+        "Sin puntaje"
+        if puntos is None
+        else f"{puntos} {'punto' if puntos == 1 else 'puntos'}"
+    )
+    motivo = _texto(historial.motivo, "Sin motivo registrado")
+    notas = _texto(historial.notas_veterinario, "Sin notas de revisión")
+
+    # Una fila de fpdf2 no se puede partir entre páginas. Separa los textos largos
+    # en filas de continuación y deja que la tabla repita el encabezado.
+    columnas_texto = [
+        pdf.multi_cell(
+            pdf.epw * ancho / sum(_COLUMNAS),
+            _ALTO_LINEA,
+            text=texto,
+            padding=_RELLENO,
+            dry_run=True,
+            output=MethodReturnValue.LINES,
+            align="L",
+        )
+        for ancho, texto in zip(_COLUMNAS[-2:], (motivo, notas))
+    ]
+    for inicio in range(0, max(map(len, columnas_texto)), _LINEAS_POR_FILA):
+        yield (
+            str(indice),
+            fecha_texto if inicio == 0 else "Continuación",
+            f"{prioridad}\n{puntaje}" if inicio == 0 else "",
+            *(
+                "\n".join(lineas[inicio : inicio + _LINEAS_POR_FILA])
+                for lineas in columnas_texto
+            ),
+        )
 
 
 def generar_pdf_historial(paciente, historiales) -> bytes:
-    """
-    Genera un PDF con el historial clínico de un paciente.
-
-    Args:
-        paciente: Objeto modelo Paciente con datos del paciente.
-        historiales: Lista de objetos HistorialClinico.
-
-    Returns:
-        Bytes del PDF generado.
-    """
-    pdf = FPDF()
+    """Construye el informe de la ficha y sus consultas en formato PDF."""
+    pdf = HistorialPDF()
+    pdf.set_margins(16, 16, 16)
+    pdf.set_auto_page_break(True, margin=18)
+    pdf.add_font("Roboto", fname=_FUENTES / "Roboto-Regular.ttf")
+    pdf.add_font("Roboto", style="B", fname=_FUENTES / "Roboto-Bold.ttf")
+    pdf.alias_nb_pages()
     pdf.add_page()
+    pdf.set_text_color(0)
+    pdf.set_draw_color(0)
+    pdf.set_line_width(0.2)
 
-    # Encabezado
-    pdf.set_font("Arial", "B", 16)
-    pdf.cell(200, 10, txt="VETERINARIA SAN FRANCISCO DE ASÍS", ln=True, align="C")
-    pdf.set_font("Arial", "", 12)
-    pdf.cell(200, 10, txt=f"Historial Clínico - Paciente: {_texto(paciente.nombre)}", ln=True, align="C")
-    pdf.ln(10)
+    pdf.set_font("Roboto", "B", 10)
+    pdf.cell(
+        0,
+        6,
+        text="VETERINARIA SAN FRANCISCO DE ASÍS",
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+    )
+    pdf.set_font("Roboto", "B", 18)
+    pdf.cell(0, 10, text="Historial clínico", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.ln(3)
 
-    # Datos del Paciente
-    pdf.set_font("Arial", "B", 11)
-    pdf.cell(200, 10, txt=f"Especie: {_texto(paciente.especie)} | Raza: {_texto(paciente.raza, 'No registrada')} | Sexo: {_texto(paciente.sexo)}", ln=True)
-    pdf.ln(5)
+    _escribir_ficha_paciente(pdf, paciente)
+    pdf.ln(6)
+    _escribir_tabla_consultas(pdf, historiales)
+    return bytes(pdf.output())
 
-    # Iterar sobre las consultas
-    for idx, h in enumerate(historiales, 1):
-        pdf.set_font("Arial", "B", 10)
-        gravedad = _texto(str(h.nivel_gravedad).upper() if h.nivel_gravedad else "SIN CLASIFICAR")
-        pdf.cell(200, 8, txt=f"Consulta #{idx} - Prioridad: {gravedad} ({h.puntaje_riesgo or 0} pts)", ln=True)
 
-        pdf.set_font("Arial", "", 10)
-        fecha = h.fecha_consulta.strftime('%Y-%m-%d %H:%M') if h.fecha_consulta else "N/A"
-        motivo = _texto(h.motivo, "Sin motivo")
-        notas_vet = _texto(h.notas_veterinario, "Caso pendiente de revisión o sin notas")
+def _escribir_ficha_paciente(pdf, paciente):
+    pdf.set_font("Roboto", "", 10)
+    with pdf.table(
+        col_widths=(28, 150),
+        text_align="LEFT",
+        line_height=5,
+        padding=_RELLENO,
+        first_row_as_headings=False,
+    ) as tabla:
+        for etiqueta, dato in (
+            ("Paciente", _texto(paciente.nombre)),
+            ("Especie", _texto(paciente.especie)),
+            ("Raza", _texto(paciente.raza)),
+            ("Sexo", _texto(paciente.sexo)),
+        ):
+            fila = tabla.row()
+            fila.cell(etiqueta, style=FontFace(emphasis="B"))
+            fila.cell(dato)
 
-        contenido = f"Fecha: {fecha}\nMotivo: {motivo}\nNotas Veterinario: {notas_vet}"
-        pdf.multi_cell(0, 6, txt=contenido)
-        pdf.ln(5)
 
-    pdf_output = pdf.output(dest='S')
-    if isinstance(pdf_output, str):
-        return pdf_output.encode('latin1')
-    return bytes(pdf_output)
+def _escribir_tabla_consultas(pdf, historiales):
+    pdf.set_font("Roboto", "B", 12)
+    pdf.cell(0, 7, text="Consultas", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_font("Roboto", "", 9)
+    with pdf.table(
+        col_widths=_COLUMNAS,
+        text_align=("CENTER", "LEFT", "LEFT", "LEFT", "LEFT"),
+        v_align="TOP",
+        line_height=_ALTO_LINEA,
+        padding=_RELLENO,
+    ) as tabla:
+        tabla.row(
+            ("#", "Fecha", "Prioridad y puntaje", "Motivo", "Notas del veterinario")
+        )
+        if not historiales:
+            tabla.row().cell(
+                "Este paciente todavía no tiene consultas registradas.",
+                colspan=len(_COLUMNAS),
+            )
+        for indice, historial in enumerate(historiales, 1):
+            for fila in _filas_consulta(pdf, indice, historial):
+                tabla.row(fila)
