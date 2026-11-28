@@ -1,3 +1,4 @@
+/// Reúne la URL base y las rutas consumidas por la aplicación.
 class ApiConstants {
   ApiConstants._();
 
@@ -12,6 +13,7 @@ class ApiConstants {
   static const String patients = '/api/pacientes/';
   static const String triage = '/api/historial/triaje';
 
+  /// Devuelve la ruta de vacunas para el paciente indicado.
   static String vaccinations(int patientId) =>
       '/api/vacunacion/paciente/$patientId';
 }

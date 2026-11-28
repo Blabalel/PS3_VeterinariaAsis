@@ -1,25 +1,11 @@
-from pathlib import Path
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
-from app.db.database import engine
-from app.models import models
-from app.api.routes import router
+"""Backward compatibility entry point - delegates to app.main."""
 
-# Crea las tablas si no existen
-models.Base.metadata.create_all(bind=engine)
+from app.main import app
 
-app = FastAPI(title="API Veterinaria CNN")
+# Re-export para que `uvicorn main:app` siga funcionando.
+__all__ = ["app"]
 
-FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
-app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
-app.mount("/css", StaticFiles(directory=FRONTEND_DIR / "css"), name="frontend-css")
-app.mount("/js", StaticFiles(directory=FRONTEND_DIR / "js"), name="frontend-js")
-app.mount("/assets", StaticFiles(directory=FRONTEND_DIR / "assets"), name="frontend-assets")
+if __name__ == "__main__":
+    import uvicorn
 
-# Incluye las rutas bajo el prefijo /api
-app.include_router(router, prefix="/api")
-
-@app.get("/")
-def read_root():
-    return FileResponse(FRONTEND_DIR / "index.html")
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)

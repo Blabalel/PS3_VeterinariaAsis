@@ -5,6 +5,7 @@ import '../../../core/services/api_client.dart';
 import '../../../core/services/session_store.dart';
 import '../../pacientes/presentation/patient_selection_screen.dart';
 
+/// Permite al tutor iniciar sesión para consultar sus mascotas.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -13,6 +14,10 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  static final _emailPattern = RegExp(
+    r'^([^\s@]+)@[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)+$',
+  );
+
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
@@ -28,29 +33,41 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  String? _validateEmail(String? value) {
+    final email = value?.trim() ?? '';
+    final local = _emailPattern.firstMatch(email)?.group(1);
+    if (local == null ||
+        email.length > 100 ||
+        local.startsWith('.') ||
+        local.endsWith('.') ||
+        local.contains('..')) {
+      return 'Ingresa un correo válido.';
+    }
+    return null;
+  }
+
   Future<void> _login() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
     try {
-      final response = await _api.postJson(
-        ApiConstants.login,
-        {
-          'email': _emailController.text.trim(),
-          'password': _passwordController.text,
-        },
-        authenticated: false,
-      );
+      final response = await _api.postJson(ApiConstants.login, {
+        'email': _emailController.text.trim(),
+        'password': _passwordController.text,
+      }, authenticated: false);
       if (response is! Map<String, dynamic>) {
         throw const FormatException('Respuesta de autenticación inválida.');
       }
       final user = response['usuario'] ?? response['user'] ?? response;
       if (user is! Map) {
-        throw const FormatException('La respuesta no incluye los datos del tutor.');
+        throw const FormatException(
+          'La respuesta no incluye los datos del tutor.',
+        );
       }
-      final token = (response['access_token'] ??
-              response['token'] ??
-              response['accessToken'])
-          ?.toString();
+      final token =
+          (response['access_token'] ??
+                  response['token'] ??
+                  response['accessToken'])
+              ?.toString();
       final tutorId = int.tryParse(
         (user['tutor_id'] ?? user['id'] ?? response['tutor_id']).toString(),
       );
@@ -97,15 +114,18 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: Icon(Icons.pets, color: green, size: 34),
                     ),
                     const SizedBox(height: 22),
-                    Text('Bienvenido',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            )),
+                    Text(
+                      'Bienvenido',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.headlineMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
                     const SizedBox(height: 7),
-                    Text('Ingresa para cuidar de tus mascotas',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.grey.shade600)),
+                    Text(
+                      'Ingresa para cuidar de tus mascotas',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.grey.shade600),
+                    ),
                     const SizedBox(height: 30),
                     TextFormField(
                       controller: _emailController,
@@ -116,9 +136,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         prefixIcon: Icon(Icons.mail_outline),
                         border: OutlineInputBorder(),
                       ),
-                      validator: (value) => value == null || !value.contains('@')
-                          ? 'Ingresa un correo válido.'
-                          : null,
+                      validator: _validateEmail,
                     ),
                     const SizedBox(height: 14),
                     TextFormField(
@@ -132,9 +150,11 @@ class _LoginScreenState extends State<LoginScreen> {
                         suffixIcon: IconButton(
                           onPressed: () =>
                               setState(() => _hidePassword = !_hidePassword),
-                          icon: Icon(_hidePassword
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined),
+                          icon: Icon(
+                            _hidePassword
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
                         ),
                       ),
                       validator: (value) => value == null || value.isEmpty
@@ -153,7 +173,9 @@ class _LoginScreenState extends State<LoginScreen> {
                           ? const SizedBox.square(
                               dimension: 20,
                               child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white),
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
                             )
                           : const Text('Iniciar sesión'),
                     ),

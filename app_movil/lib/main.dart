@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'features/auth/presentation/login_screen.dart';
 
+/// Inicia la aplicación veterinaria.
 void main() {
   runApp(const VeterinariaApp());
 }
 
+/// Configura la navegación inicial y el tema de la aplicación.
 class VeterinariaApp extends StatelessWidget {
   const VeterinariaApp({super.key});
 
