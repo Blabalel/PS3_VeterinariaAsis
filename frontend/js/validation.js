@@ -19,7 +19,7 @@ export function validName(value) {
   return namePattern.test(value);
 }
 
-/** Comprueba la estructura del teléfono cuando se proporciona. */
+/** Comprueba celular boliviano: exactamente 8 dígitos iniciando con 7 u 8. */
 export function validPhone(value) {
-  return /^\+?[0-9 ()-]+$/.test(value) && /^[0-9]{7,15}$/.test(value.replace(/\D/g, ''));
+  return /^[78]\d{7}$/.test(value.trim());
 }

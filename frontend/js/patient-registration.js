@@ -109,8 +109,9 @@ const validateTutorName = (value) => {
 const validateTutorEmail = (value) =>
   validEmail(value) ? '' : 'Introduce un correo electrónico válido.';
 const validatePhone = (value) =>
-  value && !validPhone(value) ? 'Introduce un teléfono de 7 a 15 dígitos con un formato válido.' : '';
-
+  value && !validPhone(value)
+    ? 'El celular boliviano debe tener exactamente 8 dígitos e iniciar con 7 u 8 (ej. 71234567).'
+    : '';
 /** Abre el formulario para dar de alta al paciente y a su tutor. */
 export function openPatientRegistration(onSaved) {
   if (!['admin', 'veterinario'].includes(getUser()?.rol)) {
