@@ -9,7 +9,11 @@ export class PanelError extends Error {
 
 /** Selecciona el mensaje visible y usa el texto de respaldo si hace falta. */
 export function errorMessage(error, fallback = 'Intenta de nuevo en unos momentos.') {
-  return error instanceof PanelError ? error.message : fallback;
+  if (error instanceof PanelError) return error.message;
+  if (['OFFLINE', 'TIMEOUT', 'NETWORK_ERROR'].includes(error?.code) && error?.message) {
+    return error.message;
+  }
+  return fallback;
 }
 
 const statusMessages = {
@@ -22,7 +26,10 @@ const statusMessages = {
   415: 'El formato del archivo no se admite.',
   422: 'Revisa los datos que ingresaste.',
   429: 'Has realizado varios intentos. Espera unos minutos antes de reintentar.',
+  500: 'Ocurrió un error interno en el servidor. Intenta nuevamente en unos segundos.',
+  502: 'El servidor está reiniciando o despertando. Espera unos segundos e intenta de nuevo.',
   503: 'El servicio no está disponible por el momento. Intenta de nuevo en unos minutos.',
+  504: 'El servidor tardó demasiado en responder. Intenta nuevamente.',
 };
 
 const fieldLabels = {

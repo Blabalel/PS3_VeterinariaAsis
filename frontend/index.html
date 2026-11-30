@@ -86,7 +86,7 @@
             <div class="panel-tools">
               <label class="search-box"><span aria-hidden="true">⌕</span><input id="case-search" type="search" placeholder="Paciente, tutor o motivo" aria-label="Buscar casos por paciente, tutor o motivo"></label>
               <label class="filter-field">Estado<select id="case-status"><option value="pendientes">Pendientes</option><option value="revisados">Revisados</option></select></label>
-              <label class="filter-field">Prioridad<select id="case-priority"><option value="">Todas</option value="critica">Crítica</option><option value="moderada">Moderada</option><option value="leve">Leve</option></select></label>
+              <label class="filter-field">Prioridad<select id="case-priority"><option value="">Todas</option><option value="critica">Crítica</option><option value="moderada">Moderada</option><option value="leve">Leve</option></select></label>
             </div>
           </div>
           <div class="notice hidden" id="critical-filter-warning" role="status"></div>
@@ -154,6 +154,7 @@
     <div class="dialog-head"><div><div class="section-kicker" id="detail-kicker">DETALLE CLÍNICO</div><h2 id="detail-title">Paciente</h2></div><button class="icon-button" id="close-dialog" aria-label="Cerrar">×</button></div>
     <div id="detail-content"></div>
   </dialog>
+  <script type="module" src="./js/qa-guard.js"></script>
   <script type="module" src="./js/main.js"></script>
 </body>
 </html>
