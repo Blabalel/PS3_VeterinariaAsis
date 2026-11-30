@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../core/constants/api_constants.dart';
 import '../../../core/services/api_client.dart';
+import '../../../core/services/session_store.dart';
 import '../../pacientes/data/paciente.dart';
 
 /// Recoge respuestas y una foto opcional para enviar un reporte de triaje.
@@ -20,6 +21,8 @@ class TriageScreen extends StatefulWidget {
 }
 
 class _TriageScreenState extends State<TriageScreen> {
+  static const _allowedExtensions = {'jpg', 'jpeg', 'png', 'webp', 'heic'};
+
   final _formKey = GlobalKey<FormState>();
   final _temperatureController = TextEditingController();
   final _observationsController = TextEditingController();
@@ -32,6 +35,18 @@ class _TriageScreenState extends State<TriageScreen> {
   bool? _painOnTouch;
   XFile? _attachedPhoto;
   bool _isSendingReport = false;
+  bool _isPickingPhoto = false;
+  bool _reportSent = false;
+
+  bool get _hasUnsavedChanges =>
+      !_reportSent &&
+      (_activeBleeding != null ||
+          _appetite != null ||
+          _activity != null ||
+          _painOnTouch != null ||
+          _attachedPhoto != null ||
+          _temperatureController.text.trim().isNotEmpty ||
+          _observationsController.text.trim().isNotEmpty);
 
   @override
   void dispose() {
@@ -40,7 +55,52 @@ class _TriageScreenState extends State<TriageScreen> {
     super.dispose();
   }
 
+  void _showSnack(String message, {SnackBarAction? action}) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(message),
+        action: action,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _confirmExit() async {
+    if (_isSendingReport) {
+      _showSnack('Espera a que termine el envío del reporte.');
+      return;
+    }
+    if (!_hasUnsavedChanges) {
+      if (mounted) Navigator.pop(context);
+      return;
+    }
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('¿Salir sin enviar?'),
+        content: const Text(
+          'Tienes respuestas sin guardar. Si sales ahora, se perderá este cuestionario.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Seguir editando'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Salir'),
+          ),
+        ],
+      ),
+    );
+    if (leave == true && mounted) Navigator.pop(context);
+  }
+
   Future<void> _selectReportPhoto() async {
+    if (_isSendingReport || _isPickingPhoto) return;
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
       builder: (context) => SafeArea(
@@ -61,12 +121,39 @@ class _TriageScreenState extends State<TriageScreen> {
       ),
     );
     if (source == null) return;
-    final image = await _imagePicker.pickImage(
-      source: source,
-      imageQuality: 82,
-      maxWidth: 1800,
-    );
-    if (image != null && mounted) setState(() => _attachedPhoto = image);
+
+    setState(() => _isPickingPhoto = true);
+    try {
+      final image = await _imagePicker.pickImage(
+        source: source,
+        imageQuality: 82,
+        maxWidth: 1800,
+      );
+      if (image == null || !mounted) return;
+
+      final ext = image.path.split('.').last.toLowerCase();
+      if (!_allowedExtensions.contains(ext)) {
+        _showSnack('Formato no permitido. Selecciona una imagen JPG o PNG.');
+        return;
+      }
+
+      final file = File(image.path);
+      final size = await file.length();
+      if (size > ApiClient.maxPhotoBytes) {
+        _showSnack('La fotografía supera los 8 MB. Elige una imagen más ligera.');
+        return;
+      }
+
+      if (mounted) setState(() => _attachedPhoto = image);
+    } on PlatformException {
+      _showSnack(
+        'No se pudo acceder a la cámara o galería. Verifica los permisos de la app.',
+      );
+    } catch (_) {
+      _showSnack('No se pudo cargar la fotografía. Intenta nuevamente.');
+    } finally {
+      if (mounted) setState(() => _isPickingPhoto = false);
+    }
   }
 
   Map<String, dynamic> _collectAnswers() => {
@@ -83,39 +170,57 @@ class _TriageScreenState extends State<TriageScreen> {
   };
 
   Future<void> _submitReport() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isSendingReport) return;
+    FocusScope.of(context).unfocus();
+
+    if (!_formKey.currentState!.validate()) {
+      _showSnack('Revisa los campos marcados antes de enviar.');
+      return;
+    }
     if (_activeBleeding == null ||
         _appetite == null ||
         _activity == null ||
         _painOnTouch == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Responde las preguntas 1 a 4 para continuar.'),
-        ),
-      );
+      _showSnack('Responde las preguntas 1 a 4 para continuar.');
       return;
     }
+
     setState(() => _isSendingReport = true);
     final answers = _collectAnswers();
     final reason = _observationsController.text.trim().isEmpty
         ? 'Cuestionario de triaje de ${widget.patient.nombre}'
         : _observationsController.text.trim();
+
     try {
       final result = await _sendReport(answers, reason);
       if (!mounted) return;
+      _reportSent = true;
       await _showReportConfirmation(result);
       if (mounted) Navigator.pop(context);
-    } catch (error) {
+    } on ApiException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo enviar el triaje: $error')),
+      if (error.statusCode == 401) {
+        await SessionStore().clear();
+        _showSnack(error.message);
+        if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
+        return;
+      }
+      _showSnack(
+        error.message,
+        action: error.isNetworkError
+            ? SnackBarAction(label: 'Reintentar', onPressed: _submitReport)
+            : null,
+      );
+    } catch (_) {
+      _showSnack(
+        'No se pudo enviar el triaje. Verifica tu conexión e intenta de nuevo.',
+        action: SnackBarAction(label: 'Reintentar', onPressed: _submitReport),
       );
     } finally {
       if (mounted) setState(() => _isSendingReport = false);
     }
   }
 
-  // El formulario con foto usa multipart. Las respuestas siguen viajando como JSON.
   Future<dynamic> _sendReport(
     Map<String, dynamic> answers,
     String reason,
@@ -148,6 +253,7 @@ class _TriageScreenState extends State<TriageScreen> {
     final score = response['puntaje_riesgo']?.toString();
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (context) => AlertDialog(
         icon: const Icon(
           Icons.check_circle_outline,
@@ -179,167 +285,181 @@ class _TriageScreenState extends State<TriageScreen> {
   };
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('Triaje · ${widget.patient.nombre}')),
-    body: Form(
-      key: _formKey,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 30),
-        children: [
-          _intro(context),
-          const SizedBox(height: 16),
-          _QuestionCard(
-            number: '1',
-            title: '¿Hay sangrado activo?',
-            child: _yesNo(
-              value: _activeBleeding,
-              onChanged: (value) => setState(() => _activeBleeding = value),
-            ),
-          ),
-          _QuestionCard(
-            number: '2',
-            title: '¿Cómo está su apetito?',
-            child: _choiceGroup<String>(
-              value: _appetite,
-              values: const {
-                'normal': 'Come normalmente',
-                'reducido': 'Come menos de lo habitual',
-                'no_come': 'No come nada',
-              },
-              onChanged: (value) => setState(() => _appetite = value),
-            ),
-          ),
-          _QuestionCard(
-            number: '3',
-            title: '¿Cuál es su nivel de actividad?',
-            child: _choiceGroup<String>(
-              value: _activity,
-              values: const {
-                'activo': 'Activo',
-                'aletargado': 'Aletargado',
-                'inmovil': 'Inmóvil',
-              },
-              onChanged: (value) => setState(() => _activity = value),
-            ),
-          ),
-          _QuestionCard(
-            number: '4',
-            title: 'Temperatura estimada y sensibilidad',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextFormField(
-                  controller: _temperatureController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                    signed: false,
-                  ),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]')),
-                  ],
-                  decoration: const InputDecoration(
-                    labelText: 'Temperatura en °C (opcional)',
-                    hintText: 'Ej. 38.5',
-                    border: OutlineInputBorder(),
-                    suffixText: '°C',
-                  ),
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) return null;
-                    final parsed = double.tryParse(
-                      value.trim().replaceAll(',', '.'),
-                    );
-                    return parsed == null || parsed < 30 || parsed > 45
-                        ? 'Ingresa una temperatura entre 30 y 45 °C.'
-                        : null;
-                  },
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) _confirmExit();
+    },
+    child: Scaffold(
+      appBar: AppBar(title: Text('Triaje · ${widget.patient.nombre}')),
+      body: AbsorbPointer(
+        absorbing: _isSendingReport,
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 30),
+            children: [
+              _intro(context),
+              const SizedBox(height: 16),
+              _QuestionCard(
+                number: '1',
+                title: '¿Hay sangrado activo?',
+                child: _yesNo(
+                  value: _activeBleeding,
+                  onChanged: (value) => setState(() => _activeBleeding = value),
                 ),
-                const SizedBox(height: 12),
-                const Text('¿Muestra dolor al tocar la zona?'),
-                _yesNo(
-                  value: _painOnTouch,
-                  onChanged: (value) => setState(() => _painOnTouch = value),
-                ),
-              ],
-            ),
-          ),
-          _QuestionCard(
-            number: '5',
-            title: 'Motivo y observaciones',
-            child: TextFormField(
-              controller: _observationsController,
-              maxLines: 4,
-              maxLength: 1000,
-              decoration: const InputDecoration(
-                hintText: 'Describe qué observaste y desde cuándo…',
-                border: OutlineInputBorder(),
-                alignLabelWithHint: true,
               ),
-              validator: (value) => value == null || value.trim().length < 5
-                  ? 'Agrega una breve descripción del motivo.'
-                  : null,
-            ),
-          ),
-          _QuestionCard(
-            number: '+',
-            title: 'Fotografía (opcional)',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (_attachedPhoto != null) ...[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.file(
-                      File(_attachedPhoto!.path),
-                      height: 190,
-                      width: double.infinity,
-                      fit: BoxFit.cover,
+              _QuestionCard(
+                number: '2',
+                title: '¿Cómo está su apetito?',
+                child: _choiceGroup<String>(
+                  value: _appetite,
+                  values: const {
+                    'normal': 'Come normalmente',
+                    'reducido': 'Come menos de lo habitual',
+                    'no_come': 'No come nada',
+                  },
+                  onChanged: (value) => setState(() => _appetite = value),
+                ),
+              ),
+              _QuestionCard(
+                number: '3',
+                title: '¿Cuál es su nivel de actividad?',
+                child: _choiceGroup<String>(
+                  value: _activity,
+                  values: const {
+                    'activo': 'Activo',
+                    'aletargado': 'Aletargado',
+                    'inmovil': 'Inmóvil',
+                  },
+                  onChanged: (value) => setState(() => _activity = value),
+                ),
+              ),
+              _QuestionCard(
+                number: '4',
+                title: 'Temperatura estimada y sensibilidad',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextFormField(
+                      controller: _temperatureController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                        signed: false,
+                      ),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]')),
+                        LengthLimitingTextInputFormatter(5),
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: 'Temperatura en °C (opcional)',
+                        hintText: 'Ej. 38.5',
+                        border: OutlineInputBorder(),
+                        suffixText: '°C',
+                      ),
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) return null;
+                        final parsed = double.tryParse(
+                          value.trim().replaceAll(',', '.'),
+                        );
+                        return parsed == null || parsed < 30 || parsed > 45
+                            ? 'Ingresa una temperatura entre 30 y 45 °C.'
+                            : null;
+                      },
                     ),
-                  ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      onPressed: () => setState(() => _attachedPhoto = null),
-                      icon: const Icon(Icons.delete_outline),
-                      label: const Text('Quitar foto'),
+                    const SizedBox(height: 12),
+                    const Text('¿Muestra dolor al tocar la zona?'),
+                    _yesNo(
+                      value: _painOnTouch,
+                      onChanged: (value) => setState(() => _painOnTouch = value),
                     ),
+                  ],
+                ),
+              ),
+              _QuestionCard(
+                number: '5',
+                title: 'Motivo y observaciones',
+                child: TextFormField(
+                  controller: _observationsController,
+                  maxLines: 4,
+                  maxLength: 1000,
+                  decoration: const InputDecoration(
+                    hintText: 'Describe qué observaste y desde cuándo…',
+                    border: OutlineInputBorder(),
+                    alignLabelWithHint: true,
                   ),
-                ] else
-                  OutlinedButton.icon(
-                    onPressed: _selectReportPhoto,
-                    icon: const Icon(Icons.add_a_photo_outlined),
-                    label: const Text('Adjuntar fotografía'),
-                  ),
-              ],
-            ),
+                  validator: (value) => value == null || value.trim().length < 5
+                      ? 'Agrega una breve descripción del motivo (mínimo 5 caracteres).'
+                      : null,
+                ),
+              ),
+              _QuestionCard(
+                number: '+',
+                title: 'Fotografía (opcional)',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_attachedPhoto != null) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.file(
+                          File(_attachedPhoto!.path),
+                          height: 190,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: () => setState(() => _attachedPhoto = null),
+                          icon: const Icon(Icons.delete_outline),
+                          label: const Text('Quitar foto'),
+                        ),
+                      ),
+                    ] else
+                      OutlinedButton.icon(
+                        onPressed: _isPickingPhoto ? null : _selectReportPhoto,
+                        icon: const Icon(Icons.add_a_photo_outlined),
+                        label: Text(
+                          _isPickingPhoto
+                              ? 'Cargando fotografía…'
+                              : 'Adjuntar fotografía',
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  'El resultado es una orientación para priorizar la atención. No sustituye una consulta veterinaria.',
+                  style: TextStyle(color: Colors.black54, fontSize: 12),
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: _isSendingReport ? null : _submitReport,
+                icon: _isSendingReport
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.send_outlined),
+                label: Text(
+                  _isSendingReport
+                      ? 'Enviando reporte…'
+                      : 'Enviar al equipo veterinario',
+                ),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                ),
+              ),
+            ],
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Text(
-              'El resultado es una orientación para priorizar la atención. No sustituye una consulta veterinaria.',
-              style: TextStyle(color: Colors.black54, fontSize: 12),
-            ),
-          ),
-          FilledButton.icon(
-            onPressed: _isSendingReport ? null : _submitReport,
-            icon: _isSendingReport
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Icon(Icons.send_outlined),
-            label: Text(
-              _isSendingReport
-                  ? 'Enviando reporte…'
-                  : 'Enviar al equipo veterinario',
-            ),
-            style: FilledButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 15),
-            ),
-          ),
-        ],
+        ),
       ),
     ),
   );

@@ -3,10 +3,10 @@ class ApiConstants {
   ApiConstants._();
 
   /// Override for local/network environments:
-  /// flutter run --dart-define=API_BASE_URL=https://your-tunnel.ngrok-free.dev
+  /// flutter run --dart-define=API_BASE_URL=http://127.0.0.1:8000
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://crunching-starting-glacial.ngrok-free.dev',
+    defaultValue: 'https://ps3-veterinariaasis.onrender.com',
   );
 
   static const String login = '/api/auth/login';

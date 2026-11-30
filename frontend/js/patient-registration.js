@@ -71,12 +71,21 @@ const patientValidators = {
     return validName(value) ? '' : 'Usa solo letras, espacios, guiones o apóstrofes en el nombre.';
   },
   'new-patient-species': (value) => (!value ? 'Selecciona una especie.' : ''),
-  'new-patient-birth': (value) =>
-    value && value > clinicToday() ? 'La fecha de nacimiento no puede ser futura.' : '',
+  'new-patient-birth': (value) => {
+    if (!value) return '';
+    if (value > clinicToday()) return 'La fecha de nacimiento no puede ser futura.';
+    if (value < '1980-01-01') return 'Introduce una fecha de nacimiento realista (desde 1980).';
+    return '';
+  },
   'new-patient-weight': (value) => {
     if (!value) return '';
-    if (Number(value.replace(',', '.')) <= 0) return 'Introduce un peso mayor que cero.';
-    return /^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(value) ? '' : 'Introduce un valor válido para el peso.';
+    if (!/^(?:\d+(?:[.,]\d{1,2})?|[.,]\d{1,2})$/.test(value)) {
+      return 'Introduce un peso válido (hasta 2 decimales, ej. 12,5).';
+    }
+    const num = Number(value.replace(',', '.'));
+    if (!Number.isFinite(num) || num <= 0) return 'Introduce un peso mayor que cero.';
+    if (num > 250) return 'Introduce un peso realista (máximo 250 kg).';
+    return '';
   },
 };
 

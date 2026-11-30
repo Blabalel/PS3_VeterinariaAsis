@@ -28,6 +28,8 @@ if (params.get('expired') === '1') {
 }
 
 togglePassword?.addEventListener('click', () => {
+  emailInput?.addEventListener('input', clearError);
+  passwordInput?.addEventListener('input', clearError);
   const show = passwordInput.type === 'password';
   passwordInput.type = show ? 'text' : 'password';
   togglePassword.textContent = show ? 'Ocultar' : 'Mostrar';
@@ -62,7 +64,13 @@ function redirectToPanel() {
 
 form?.addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (submitButton.disabled) return;
   clearError();
+
+  if (!navigator.onLine) {
+    showError('Sin conexión a internet. Verifica tu red e intenta nuevamente.');
+    return;
+  }
 
   const email = emailInput.value.trim();
   const password = passwordInput.value;
@@ -72,7 +80,7 @@ form?.addEventListener('submit', async (event) => {
     emailInput.focus();
     return;
   }
-  if (!password) {
+  if (!password || !password.trim()) {
     showError('Ingresa tu contraseña.');
     passwordInput.focus();
     return;
