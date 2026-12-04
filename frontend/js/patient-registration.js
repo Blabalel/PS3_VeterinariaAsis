@@ -110,7 +110,7 @@ const validateTutorEmail = (value) =>
   validEmail(value) ? '' : 'Introduce un correo electrónico válido.';
 const validatePhone = (value) =>
   value && !validPhone(value)
-    ? 'El celular boliviano debe tener exactamente 8 dígitos e iniciar con 7 u 8 (ej. 71234567).'
+    ? 'El celular boliviano debe tener exactamente 8 dígitos e iniciar con 5, 6 o 7 (ej. 71234567).'
     : '';
 /** Abre el formulario para dar de alta al paciente y a su tutor. */
 export function openPatientRegistration(onSaved) {
